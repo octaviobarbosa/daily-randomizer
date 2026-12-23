@@ -4,6 +4,7 @@ const TICK_SECONDS = 0.04;
 const TICK_FADE = 0.004;
 const SILENCE = 0.0001;
 const FILE_GAIN = 0.8;
+const SKID_URL = '/assets/skid.mp3';
 
 export const RESULT_PRESETS = [
   { id: 'fanfarra', name: 'Fanfarra', type: 'triangle', gain: 0.25, notes: [[523.25, 0, 0.14], [659.25, 0.14, 0.14], [783.99, 0.28, 0.14], [1046.5, 0.42, 0.7]] },
@@ -31,24 +32,42 @@ export function unlockSound() {
     bus.connect(context.destination);
   }
   if (context.state === 'suspended') context.resume();
+  loadAudio(SKID_URL);
 }
 
-export function loadSound(file) {
+function loadAudio(url) {
   if (!context) return Promise.resolve(null);
-  if (!buffers.has(file)) {
-    const loading = fetch(`/api/sounds/${encodeURIComponent(file)}`)
+  if (!buffers.has(url)) {
+    const loading = fetch(url)
       .then((response) => {
         if (!response.ok) throw new Error(String(response.status));
         return response.arrayBuffer();
       })
       .then((data) => context.decodeAudioData(data))
       .catch(() => {
-        buffers.delete(file);
+        buffers.delete(url);
         return null;
       });
-    buffers.set(file, loading);
+    buffers.set(url, loading);
   }
-  return buffers.get(file);
+  return buffers.get(url);
+}
+
+const soundUrl = (file) => `/api/sounds/${encodeURIComponent(file)}`;
+
+export const loadSound = (file) => loadAudio(soundUrl(file));
+
+function playAudio(url) {
+  loadAudio(url).then((buffer) => {
+    if (!buffer || !ready()) return;
+    const gain = context.createGain();
+    const source = context.createBufferSource();
+    gain.gain.value = FILE_GAIN;
+    source.buffer = buffer;
+    source.connect(gain);
+    gain.connect(bus);
+    source.start();
+  });
 }
 
 function ready() {
@@ -77,16 +96,11 @@ export function playResultSound(choice) {
     return;
   }
   if (!choice.startsWith('file:')) return;
-  loadSound(choice.slice(5)).then((buffer) => {
-    if (!buffer || !ready()) return;
-    const gain = context.createGain();
-    const source = context.createBufferSource();
-    gain.gain.value = FILE_GAIN;
-    source.buffer = buffer;
-    source.connect(gain);
-    gain.connect(bus);
-    source.start();
-  });
+  playAudio(soundUrl(choice.slice(5)));
+}
+
+export function playSkid() {
+  if (ready()) playAudio(SKID_URL);
 }
 
 export function playTick() {
